@@ -6,6 +6,8 @@ clients depend on are additive-only, so a breaking change is a major version.
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-31
+
 ### Changed
 
 - Agent questions (a `/chat` body with `agent`) are answered three at a time instead of one, so an agent
@@ -82,7 +84,8 @@ clients depend on are additive-only, so a breaking change is a major version.
   point it at), picks the strongest installed chat model, and answers `POST /chat` as a job.
 - `voidcraft-world-bridge status`, `--port`, `--version`.
 
-[Unreleased]: https://github.com/voidcraft-world/voidcraft-world-bridge/compare/v0.1.5...HEAD
+[Unreleased]: https://github.com/voidcraft-world/voidcraft-world-bridge/compare/v0.1.6...HEAD
+[0.1.6]: https://github.com/voidcraft-world/voidcraft-world-bridge/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/voidcraft-world/voidcraft-world-bridge/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/voidcraft-world/voidcraft-world-bridge/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/voidcraft-world/voidcraft-world-bridge/compare/v0.1.2...v0.1.3
