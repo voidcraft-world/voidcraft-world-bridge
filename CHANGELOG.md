@@ -6,6 +6,16 @@ clients depend on are additive-only, so a breaking change is a major version.
 
 ## [Unreleased]
 
+### Changed
+
+- Agent questions (a `/chat` body with `agent`) are answered three at a time instead of one, so an agent
+  runtime's `run` must be safe to call from several threads. Local models and compute hosts still answer
+  one at a time, and four waiting questions are still the limit.
+
+### Added
+
+- `JobStore` takes `workers`, the number of jobs it runs at once. The default stays one.
+
 ## [0.1.5] - 2026-11-26
 
 ### Changed

@@ -2,15 +2,20 @@
 
 The worker thread is NOT started (`start_worker=False`); each test runs the
 queued job on its own thread with `run_next()`, so nothing here sleeps or races.
+The one exception is the worker-count tests at the end: they start real workers
+and hold each job at a gate, so what runs at once is observed, not timed.
 """
 from __future__ import annotations
 
+import queue
+import threading
 from dataclasses import dataclass
 
+import pytest
 from fake_ollama import FakeOllama
 
 from voidcraft_world_bridge.local_llm import jobs as jobs_mod
-from voidcraft_world_bridge.local_llm.plugin import LocalLlmPlugin, _validate_chat
+from voidcraft_world_bridge.local_llm.plugin import AGENT_WORKERS, LocalLlmPlugin, _validate_chat
 
 
 @dataclass
@@ -241,3 +246,111 @@ def test_a_tool_entry_that_is_not_an_object_is_a_400_not_a_500():
     request, problem = _validate_chat(body)
     assert request == {}
     assert problem is not None and "each tool must be" in problem
+
+
+# --- workers ------------------------------------------------------------------
+
+WAIT_SECONDS = 10
+"""How long a test waits for something that must happen; only a failure uses it up."""
+
+
+class Gate:
+    """A runner that reports each job as it starts and holds it until `open()`."""
+
+    def __init__(self) -> None:
+        self.started: queue.Queue[threading.Thread] = queue.Queue()
+        self._released = threading.Event()
+
+    def __call__(self, request: dict) -> dict:
+        self.started.put(threading.current_thread())
+        assert self._released.wait(WAIT_SECONDS)
+        return {"text": "ok"}
+
+    def wait_started(self, count: int) -> list[threading.Thread]:
+        return [self.started.get(timeout=WAIT_SECONDS) for _ in range(count)]
+
+    def open(self) -> None:
+        self._released.set()
+
+
+class GatedAgent:
+    name, default_model = "gated", "g1"
+
+    def __init__(self, gate: Gate) -> None:
+        self.run = gate
+
+    def model_error(self, model):
+        return None
+
+    def validate_agent(self, raw):
+        return {}, None
+
+    def list_agents(self):
+        return []
+
+
+def assert_all_end(workers: list[threading.Thread]) -> None:
+    for worker in workers:
+        worker.join(WAIT_SECONDS)
+    assert not any(worker.is_alive() for worker in workers)
+
+
+def test_three_agent_turns_run_at_once_and_the_fifth_waiting_one_is_refused(tmp_path):
+    gate = Gate()
+    p = LocalLlmPlugin(Context(), opener=FakeOllama(), agent_runtimes=[GatedAgent(gate)],
+                       hosts_path=tmp_path / "no-hosts.json")
+    ask = {**CHAT, "agent": {"runtime": "gated"}}
+    try:
+        ids = [p.handle_post("/chat", {}, dict(ask))[1]["job_id"] for _ in range(AGENT_WORKERS)]
+        workers = gate.wait_started(AGENT_WORKERS)
+        assert AGENT_WORKERS == 3 and len(set(workers)) == 3
+
+        for _ in range(jobs_mod.MAX_PENDING):
+            status, body = p.handle_post("/chat", {}, dict(ask))
+            assert status == 202
+            ids.append(body["job_id"])
+        assert p._agent_jobs.counts() == {"queued": jobs_mod.MAX_PENDING, "running": 3}
+        assert p.handle_post("/chat", {}, dict(ask))[0] == 429
+    finally:
+        gate.open()
+        p.close()
+    assert_all_end(workers)  # close() drains what was accepted, then ends every worker
+    assert {p.handle_get("/job", {"id": [job_id]})[1]["state"] for job_id in ids} == {jobs_mod.DONE}
+
+
+def test_a_local_store_still_runs_one_job_at_a_time():
+    gate = Gate()
+    store = jobs_mod.JobStore(gate)
+    try:
+        for _ in range(3):
+            store.submit({})
+        workers = gate.wait_started(1)
+        assert store.counts() == {"queued": 2, "running": 1}
+    finally:
+        gate.open()
+        store.close()
+    workers += gate.wait_started(2)
+    assert len(set(workers)) == 1
+    assert_all_end(workers)
+
+
+def test_only_the_agent_queue_has_more_than_one_worker(tmp_path):
+    hosts = tmp_path / "hosts.json"
+    hosts.write_text('{"hosts": [{"ssh": "box", "name": "box"}]}')
+    p = LocalLlmPlugin(Context(), opener=FakeOllama(), start_worker=False, hosts_path=hosts)
+    assert {lane.name: lane.store._workers for lane in p._lane_list()} == {"local": 1, "box": 1}
+    assert p._agent_jobs._workers == AGENT_WORKERS
+
+
+def test_close_ends_idle_workers_too():
+    store = jobs_mod.JobStore(lambda request: {}, workers=3, host="close-test")
+    workers = [t for t in threading.enumerate() if t.name.startswith("local-llm-worker-close-test")]
+    assert len(workers) == 3
+    store.close()
+    assert_all_end(workers)
+
+
+@pytest.mark.parametrize("workers", [0, -1])
+def test_a_store_without_a_worker_is_refused(workers):
+    with pytest.raises(ValueError, match="at least one worker"):
+        jobs_mod.JobStore(lambda request: {}, workers=workers)

@@ -177,7 +177,7 @@ Existing plugins continue to work. New plugins can import these stdlib-only publ
 | `policy` | `CallerPolicy`: optional stricter origins, local hosts and proxy/no-cors restrictions; assign it to `plugin.request_policy` |
 | `routing` | `Route(method, path, handler)` and `RoutedPlugin(name, routes)` generate dispatch and discovery from one table |
 | `services` | `ManagedService`: start a loopback child, probe readiness, back off after failure, stop after idle time, and close owned resources |
-| `jobs` | `BackgroundJob` rejects overlapping work; `JobStore` queues work with configurable pending/retained limits |
+| `jobs` | `BackgroundJob` rejects overlapping work; `JobStore` queues work with configurable pending/retained limits and `workers` (one by default) |
 | `testing` | `PluginClient` validates and exercises a plugin without sockets |
 
 Route handlers take `(query, body)` and return the existing response tuples. `operations` in

@@ -83,6 +83,9 @@ reused. The page polls `/status` when it opens and a job resolves its model on
 every run; neither needs a fresher list than "installed in the last ten
 seconds"."""
 
+AGENT_WORKERS = 3
+"""Agent turns answered at once. Only agents: `jobs.py` says why a model server gets one."""
+
 UNKNOWN_ROUTE = {"error": "unknown route — GET /status, GET /job?id=, POST /chat, POST /hosts"}
 
 
@@ -203,11 +206,12 @@ class LocalLlmPlugin:
         self._retired: list[jobs_mod.JobStore] = []
         for remote in hosts_mod.load_hosts(hosts_path):
             self._add_lane(remote)
-        # Agents get their own queue and worker: a remote turn shares no memory
+        # Agents get their own queue and workers: a remote turn shares no memory
         # bandwidth with the local model, so it must not wait behind a local
         # generation.
         self._agent_runtimes: dict[str, AgentRuntime] = {runtime.name: runtime for runtime in agent_runtimes}
-        self._agent_jobs = jobs_mod.JobStore(self._run_agent, start_worker=start_worker, host=hosts_mod.LOCAL)
+        self._agent_jobs = jobs_mod.JobStore(self._run_agent, start_worker=start_worker, host=hosts_mod.LOCAL,
+                                             workers=AGENT_WORKERS)
 
     def close(self) -> None:
         for lane in self._lane_list():

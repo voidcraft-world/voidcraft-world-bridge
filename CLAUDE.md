@@ -31,7 +31,7 @@ server they already run (Ollama, LM Studio, llama.cpp, any OpenAI-compatible one
 | `local_llm/runtimes.py` | Which model server answers: probe Ollama → LM Studio → llama.cpp, or the one configured URL. |
 | `local_llm/ollama.py`, `openai_compat.py` | The two wire formats, same three functions; what does not translate to OpenAI's shape is in the latter's docstring. |
 | `local_llm/models.py` | Which installed model answers; reads both Ollama tags and OpenAI-style ids. |
-| `local_llm/jobs.py` | The bounded single-worker queue, and why generation is a job. One store per host. |
+| `local_llm/jobs.py` | The bounded queue, and why generation is a job. One store per host, one worker each; only the agent queue has three. |
 | `local_llm/hosts.py` | Compute hosts: the `hosts.json` file, and why a host is only an SSH alias from the user's own config. |
 | `local_llm/tunnel.py` | `SshTunnel`: the loopback-to-loopback port forward, keep-awake, backoff and idle stop. |
 | `local_llm/agents.py` | The agent-runtime contract. The package ships NONE; a host registers its own. |

@@ -1,4 +1,4 @@
-"""A bounded, single-worker job queue — why generation is a job and not a request.
+"""A bounded job queue, one worker by default — why generation is a job and not a request.
 
 ── WHY A JOB ─────────────────────────────────────────────────────────────────
 The host rule is "never block long": plugin handlers run on the bridge's
@@ -7,10 +7,12 @@ model is 5–60 s, and the FIRST one after a cold start also pages the model in
 from disk. So `POST /chat` enqueues and returns 202 at once, and the page polls
 `GET /job`.
 
-── WHY ONE WORKER ────────────────────────────────────────────────────────────
+── WHY ONE WORKER FOR A MODEL SERVER ─────────────────────────────────────────
 Two concurrent generations on one Mac do not finish sooner; they split the
 same memory bandwidth, and two DIFFERENT models loaded at once can exceed the
-GPU budget and push both onto the CPU. Serial is the fast order here.
+GPU budget and push both onto the CPU. Serial is the fast order here. A queue
+whose work runs elsewhere may ask for more `workers`: the plugin gives its
+agent queue three, and no local model or host more than one.
 
 ── ONE STORE PER MACHINE ─────────────────────────────────────────────────────
 "One worker" is per model server. Another machine (`hosts.py`) has its own
@@ -54,10 +56,13 @@ class QueueFull(Exception):
 class JobStore:
     def __init__(self, runner: Runner, *, clock: Callable[[], float] = time.time,
                  start_worker: bool = True, max_pending: int = MAX_PENDING,
-                 max_kept: int = MAX_KEPT, host: str = "local") -> None:
+                 max_kept: int = MAX_KEPT, host: str = "local", workers: int = 1) -> None:
         if max_pending < 1 or max_kept < 1:
             raise ValueError("job limits must be positive")
+        if workers < 1:
+            raise ValueError("a job store needs at least one worker")
         self._max_pending, self._max_kept = max_pending, max_kept
+        self._workers = workers
         self._closed = False
         self._runner = runner
         self.host = host
@@ -67,7 +72,9 @@ class JobStore:
         self._order: list[str] = []
         self._pending: queue.Queue[str | None] = queue.Queue()
         if start_worker:
-            threading.Thread(target=self._work_forever, name=f"local-llm-worker-{host}", daemon=True).start()
+            for number in range(1, workers + 1):
+                threading.Thread(target=self._work_forever, name=f"local-llm-worker-{host}-{number}",
+                                 daemon=True).start()
 
     # -- public ---------------------------------------------------------------
     def submit(self, request: dict) -> dict:
@@ -114,11 +121,12 @@ class JobStore:
         return True
 
     def close(self) -> None:
-        """Drain accepted work and stop the worker; reject subsequent submissions."""
+        """Drain accepted work and stop every worker; reject subsequent submissions."""
         with self._lock:
             if not self._closed:
                 self._closed = True
-                self._pending.put(None)
+                for _ in range(self._workers):  # each worker takes one None and ends
+                    self._pending.put(None)
 
     # -- internals ------------------------------------------------------------
     def _work_forever(self) -> None:
