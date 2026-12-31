@@ -1,7 +1,8 @@
 """Agent runtimes: a model reached some other way than a local server.
 
 A `/chat` body with an `agent: {runtime, …}` field goes to the agent runtime of
-that name instead of the local model, on its own queue and worker. The plugin
+that name instead of the local model, on a queue of its own whose workers
+(`plugin.AGENT_WORKERS`) call `run` from several threads at once. The plugin
 ships with NONE; a host that embeds the bridge registers its own by passing
 `agent_runtimes=[…]` to `LocalLlmPlugin` (or `builtin_plugins`). A body naming a
 runtime that is not registered is a 400.
